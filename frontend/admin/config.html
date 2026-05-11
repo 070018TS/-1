@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><title>考勤规则</title><link rel="stylesheet" href="../css/style.css"></head>
+<body>
+<div class="topbar"><button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button><h2>考勤规则</h2></div>
+<div class="page">
+  <div class="card"><h3>工作时间</h3><p style="font-size:11px;color:var(--text-tertiary);margin-bottom:14px">修改后立即生效</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div class="form-group"><label>上午上班</label><input type="time" id="morningStart"></div>
+      <div class="form-group"><label>上午下班</label><input type="time" id="morningEnd"></div>
+      <div class="form-group"><label>下午上班</label><input type="time" id="afternoonStart"></div>
+      <div class="form-group"><label>下午下班</label><input type="time" id="afternoonEnd"></div>
+      <div class="form-group"><label>加班开始</label><input type="time" id="overtimeStart"></div>
+    </div>
+    <h3 style="font-size:13px;margin:20px 0 14px">迟到/早退</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div class="form-group"><label>迟到判定（此时间之后）</label><input type="time" id="lateTolerance"></div>
+      <div class="form-group"><label>早退判定（此时间之前）</label><input type="time" id="earlyTolerance"></div>
+    </div>
+    <button class="btn btn-dark mt-8" onclick="saveConfig()">保存设置</button><span style="font-size:10px;color:var(--text-tertiary);margin-left:10px" id="saveStatus"></span>
+  </div>
+  <div class="card"><h3>当前规则说明</h3><div id="ruleExplain" style="font-size:12px;line-height:2.2;color:var(--text-secondary)"></div></div>
+</div>
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+async function loadConfig() {
+  const res = await api('/config/work-time'); if (res.code !== 200) return;
+  const c = res.data;
+  document.getElementById('morningStart').value=c.morning_start; document.getElementById('morningEnd').value=c.morning_end;
+  document.getElementById('afternoonStart').value=c.afternoon_start; document.getElementById('afternoonEnd').value=c.afternoon_end;
+  document.getElementById('overtimeStart').value=c.overtime_start;
+  document.getElementById('lateTolerance').value=c.late_tolerance; document.getElementById('earlyTolerance').value=c.early_tolerance;
+  document.getElementById('ruleExplain').innerHTML = '<p>上午：'+c.morning_start+' - '+c.morning_end+' &nbsp; 下午：'+c.afternoon_start+' - '+c.afternoon_end+'</p><p>午休：'+c.morning_end+' - '+c.afternoon_start+'</p><p>半天=覆盖上午或下午 &nbsp; 全天=覆盖上午+下午</p><p>加班：'+c.overtime_start+' 之后按小时累计</p><p>迟到：'+c.late_tolerance+' 之后打卡 &nbsp; 早退：'+c.early_tolerance+' 之前签退</p>';
+}
+async function saveConfig() {
+  const data = { morning_start: document.getElementById('morningStart').value, morning_end: document.getElementById('morningEnd').value, afternoon_start: document.getElementById('afternoonStart').value, afternoon_end: document.getElementById('afternoonEnd').value, overtime_start: document.getElementById('overtimeStart').value, late_tolerance: document.getElementById('lateTolerance').value, early_tolerance: document.getElementById('earlyTolerance').value };
+  const res = await api('/config/work-time', { method: 'PUT', body: data });
+  if (res.code === 200) { showToast('已保存'); document.getElementById('saveStatus').textContent = '已保存 '+new Date().toLocaleTimeString(); loadConfig(); } else showToast(res.message);
+}
+loadConfig();
+</script>
+</body>
+</html>

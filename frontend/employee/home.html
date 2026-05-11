@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>考勤首页</title><link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="topbar"><h2 id="greeting">首页</h2><div class="avatar" id="avatarBtn"></div></div>
+<div class="page">
+
+  <div class="card">
+    <h3>今日打卡</h3>
+    <div id="todayStatus"></div>
+    <div style="font-size:11px;color:var(--text-tertiary);margin-top:8px" id="currentTime"></div>
+  </div>
+
+  <div class="card" style="text-align:center">
+    <div class="punch-row">
+      <div style="text-align:center">
+        <button class="punch-circle in" id="btnIn" onclick="doPunch('CHECK_IN')">上班<div class="sub">打卡</div></button>
+        <div class="punch-label" id="inLabel">请打卡</div>
+      </div>
+      <div style="text-align:center">
+        <button class="punch-circle out" id="btnOut" onclick="doPunch('CHECK_OUT')">下班<div class="sub">打卡</div></button>
+        <div class="punch-label" id="outLabel">请打卡</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>本月概览</h3>
+    <div class="stat-cards" id="monthStats">
+      <div class="stat-c"><div class="n">-</div><div class="l">出勤天数</div></div>
+      <div class="stat-c"><div class="n">-</div><div class="l">加班天数</div></div>
+      <div class="stat-c"><div class="n">-</div><div class="l">加班时长</div></div>
+    </div>
+  </div>
+</div>
+
+<nav class="bottom-nav">
+  <a href="home.html" class="active"><span>●</span>首页</a>
+  <a href="records.html"><span>○</span>记录</a>
+  <a href="report.html"><span>○</span>日报</a>
+  <a href="../index.html" onclick="clearAuth()"><span>○</span>我的</a>
+</nav>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth();
+const user = getUser();
+document.getElementById('avatarBtn').textContent = user.real_name.charAt(0);
+document.getElementById('greeting').textContent = user.real_name + ' (' + user.code + ')';
+
+function updateTime() {
+  document.getElementById('currentTime').textContent = '北京时间 ' + new Date().toLocaleString('zh-CN', {timeZone:'Asia/Shanghai', hour12:false});
+}
+updateTime(); setInterval(updateTime, 30000);
+
+async function loadToday() {
+  const res = await api('/attendance/today');
+  if (res.code !== 200) return;
+  const d = res.data;
+  let html = '<div class="status-row">';
+  html += '<div class="status-item"><div class="dot ' + (d.has_check_in ? 'dot-green' : 'dot-gray') + '"></div><div class="val">' + (d.check_in_time || '--:--') + '</div><div class="lbl">上班</div></div>';
+  html += '<div class="status-item"><div class="dot ' + (d.has_check_out ? 'dot-green' : 'dot-amber') + '"></div><div class="val">' + (d.check_out_time || '--:--') + '</div><div class="lbl">下班</div></div>';
+  const statusMap = { full_day: '全天', half_day: '半天', rest: '未出勤', in_progress: '进行中' };
+  html += '<div class="status-item"><div class="dot ' + (d.day_type === 'full_day' ? 'dot-green' : d.day_type === 'half_day' ? 'dot-amber' : 'dot-gray') + '"></div><div class="val">' + (statusMap[d.day_type] || '-') + '</div><div class="lbl">状态</div></div>';
+  html += '</div>';
+  let tags = '';
+  if (d.is_late) tags += '<span class="tag tag-red">迟到</span> ';
+  if (d.is_early) tags += '<span class="tag tag-red">早退</span> ';
+  if (d.overtime_hours > 0) tags += '<span class="tag tag-blue">加班 ' + d.overtime_hours + 'h</span>';
+  if (tags) html += '<div style="margin-top:8px;font-size:11px">' + tags + '</div>';
+  document.getElementById('todayStatus').innerHTML = html;
+
+  if (d.has_check_in) { document.getElementById('btnIn').classList.add('done'); document.getElementById('inLabel').textContent = d.check_in_time; }
+  if (d.has_check_out) { document.getElementById('btnOut').classList.add('done'); document.getElementById('outLabel').textContent = d.check_out_time; }
+}
+
+async function doPunch(type) {
+  const res = await api('/attendance/punch', { method: 'POST', body: { punch_type: type } });
+  if (res.code === 200) { showToast(res.message); loadToday(); loadMonthStats(); }
+  else showToast(res.message);
+}
+
+async function loadMonthStats() {
+  const now = new Date();
+  const month = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
+  const res = await api('/attendance/statistics/my?month=' + month);
+  if (res.code !== 200) return;
+  const d = res.data;
+  document.getElementById('monthStats').innerHTML = '<div class="stat-c"><div class="n">' + d.total_days + '</div><div class="l">出勤天数</div></div><div class="stat-c"><div class="n">' + d.total_overtime_days + '</div><div class="l">加班天数</div></div><div class="stat-c"><div class="n">' + d.total_overtime_hours + 'h</div><div class="l">加班时长</div></div>';
+}
+
+document.getElementById('avatarBtn').addEventListener('click', () => {
+  if (confirm('确定退出登录？')) { clearAuth(); window.location.href = '../index.html'; }
+});
+
+loadToday(); loadMonthStats();
+setInterval(loadToday, 30000);
+setInterval(loadMonthStats, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><title>部门管理</title><link rel="stylesheet" href="../css/style.css"></head>
+<body>
+<div class="topbar"><button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button><h2>部门管理</h2><button class="btn btn-dark btn-sm" onclick="showAdd()">+ 添加</button></div>
+<div class="page"><div id="deptList"><p class="loading">加载中...</p></div></div>
+
+<div class="modal-overlay hidden" id="modal">
+  <div class="modal-box">
+    <h3 id="modalTitle" style="font-size:15px;margin-bottom:16px">添加部门</h3>
+    <div class="form-group"><label>部门名称</label><input id="editName" placeholder="例如：技术部"></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-dark" onclick="saveDept()">保存</button><button class="btn btn-outline" onclick="closeModal()">取消</button></div>
+    <input type="hidden" id="editId">
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+let editingId = null;
+
+async function loadDepts() {
+  const res = await api('/departments');
+  if (res.code !== 200) return;
+  const list = res.data || [];
+  if (list.length === 0) { document.getElementById('deptList').innerHTML = '<p class="empty">暂无部门</p>'; return; }
+  document.getElementById('deptList').innerHTML = list.map(d => '<div class="card" style="display:flex;align-items:center;justify-content:space-between"><div><strong>'+d.name+'</strong><span style="font-size:11px;color:var(--text-tertiary);margin-left:8px">'+d.user_count+'人</span></div><div style="display:flex;gap:4px"><button class="btn btn-sm btn-outline" onclick="showEdit('+d.id+',\''+d.name+'\')">编辑</button><button class="btn btn-sm btn-danger" onclick="deleteDept('+d.id+',\''+d.name+'\')">删除</button></div></div>').join('');
+}
+
+function showAdd() { editingId=null; document.getElementById('modalTitle').textContent='添加部门'; document.getElementById('editName').value=''; document.getElementById('editId').value=''; document.getElementById('modal').classList.remove('hidden'); }
+function showEdit(id,name) { editingId=id; document.getElementById('modalTitle').textContent='编辑部门'; document.getElementById('editName').value=name; document.getElementById('editId').value=id; document.getElementById('modal').classList.remove('hidden'); }
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+async function saveDept() { const name=document.getElementById('editName').value.trim(); if(!name){showToast('请输入名称');return;} const res = editingId ? await api('/departments/'+editingId,{method:'PUT',body:{name}}) : await api('/departments',{method:'POST',body:{name}}); if(res.code===200){showToast(res.message);closeModal();loadDepts();}else showToast(res.message); }
+async function deleteDept(id,name) { if(!confirm('删除部门"'+name+'"？员工的部门将变为未分配')) return; const res = await api('/departments/'+id,{method:'DELETE'}); if(res.code===200){showToast('已删除');loadDepts();}else showToast(res.message); }
+loadDepts();
+</script>
+</body>
+</html>

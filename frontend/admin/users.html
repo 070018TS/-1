@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>员工管理</title><link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="topbar">
+  <button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button>
+  <h2>员工管理</h2>
+  <div style="display:flex;gap:6px">
+    <button class="btn btn-outline btn-sm" onclick="showImport()">📥 批量导入</button>
+    <button class="btn btn-dark btn-sm" onclick="showAdd()">+ 添加</button>
+  </div>
+</div>
+<div class="page">
+  <!-- 搜索 -->
+  <div class="card" style="padding:12px 16px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="searchInput" placeholder="搜索姓名/工号/部门..." style="flex:1;min-width:160px;padding:7px 12px;border:1px solid var(--border);border-radius:20px;font-size:12px;outline:none" oninput="filterUsers()">
+      <select id="deptFilter" style="padding:7px 12px;border:1px solid var(--border);border-radius:20px;font-size:12px;outline:none" onchange="filterUsers()"><option value="">全部部门</option></select>
+      <select id="statusFilter" style="padding:7px 12px;border:1px solid var(--border);border-radius:20px;font-size:12px;outline:none" onchange="filterUsers()"><option value="">全部状态</option><option value="active">在职</option><option value="disabled">已禁用</option></select>
+    </div>
+  </div>
+
+  <!-- 员工列表 -->
+  <div id="userList"><p class="loading">加载中...</p></div>
+</div>
+
+<!-- 添加/编辑弹窗 -->
+<div class="modal-overlay hidden" id="modal">
+  <div class="modal-box">
+    <h3 id="modalTitle" style="font-size:15px;margin-bottom:16px">添加员工</h3>
+    <div class="form-group"><label>姓名 *</label><input id="editRealName" placeholder="真实姓名"></div>
+    <div class="form-group"><label>部门</label><select id="editDeptId"><option value="">不分配</option></select></div>
+    <div class="form-group"><label>手机号</label><input id="editPhone" placeholder="选填"></div>
+    <div class="form-group"><label>密码</label><input id="editPassword" type="text" placeholder="默认 123456"></div>
+    <div class="form-group"><label>角色</label><select id="editRole"><option value="employee">员工</option><option value="admin">管理员</option></select></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-dark" onclick="saveUser()">保存</button><button class="btn btn-outline" onclick="closeModal()">取消</button></div>
+    <input type="hidden" id="editId">
+  </div>
+</div>
+
+<!-- 批量导入弹窗 -->
+<div class="modal-overlay hidden" id="importModal">
+  <div class="modal-box" style="width:500px">
+    <h3 style="font-size:15px;margin-bottom:8px">批量导入员工</h3>
+    <p style="font-size:11px;color:var(--text-tertiary);margin-bottom:4px">每行一个：姓名,部门,手机,密码（后三项可选）</p>
+    <p style="font-size:10px;color:var(--text-tertiary);margin-bottom:12px">例：张三,技术部,13800001111,123456</p>
+    <textarea id="importData" rows="8" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:12px;font-family:monospace;resize:vertical" placeholder="张三,技术部&#10;李四,销售部,13900002222&#10;王五,技术部,,mypassword"></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-dark" onclick="doImport()">导入</button><button class="btn btn-outline" onclick="closeImport()">取消</button></div>
+    <div id="importResult" style="font-size:11px;margin-top:8px;color:var(--text-secondary)"></div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+let allUsers = [], allDepts = [], editingId = null;
+
+// 加载部门列表
+async function loadDepts() {
+  const res = await api('/departments');
+  if (res.code === 200) allDepts = res.data || [];
+  let opts = allDepts.map(d => '<option value="'+d.id+'">'+d.name+' ('+d.user_count+'人)</option>').join('');
+  document.getElementById('deptFilter').innerHTML = '<option value="">全部部门</option>' + opts;
+  document.getElementById('editDeptId').innerHTML = '<option value="">不分配</option>' + opts.replace(/ \(\d+人\)/g, '');
+}
+
+// 加载员工列表
+async function loadUsers() {
+  const res = await api('/users?size=500');
+  if (res.code !== 200) return;
+  allUsers = res.data.list || [];
+  filterUsers();
+}
+
+function filterUsers() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const deptId = document.getElementById('deptFilter').value;
+  const status = document.getElementById('statusFilter').value;
+
+  let filtered = allUsers;
+  if (search) filtered = filtered.filter(u => (u.real_name||'').toLowerCase().includes(search) || (u.code||'').includes(search) || (u.department||'').toLowerCase().includes(search));
+  if (deptId) filtered = filtered.filter(u => u.department_id == deptId);
+  if (status) filtered = filtered.filter(u => u.status === status);
+
+  // 按部门分组
+  const groups = {};
+  filtered.forEach(u => {
+    const key = u.department || '未分配部门';
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(u);
+  });
+
+  let html = '';
+  Object.keys(groups).sort().forEach(dept => {
+    html += '<div class="card" style="padding:0;overflow:hidden;margin-bottom:12px"><div class="dept-header" style="display:flex;justify-content:space-between;align-items:center"><span>'+dept+' <span style="font-size:10px;color:var(--text-tertiary);font-weight:400">· '+groups[dept].length+'人</span></span></div>';
+    groups[dept].forEach(u => {
+      const isAdmin = u.role === 'admin';
+      html += '<div class="emp-row" style="flex-wrap:wrap;gap:8px">';
+      html += '<div class="emp-avatar" style="background:'+(isAdmin?'#1a1a1a':'#888')+'">'+u.real_name.charAt(0)+'</div>';
+      html += '<div class="emp-info" style="min-width:100px"><div class="emp-name">'+u.real_name+' <span style="font-size:10px;color:var(--text-tertiary)">'+u.code+'</span></div>';
+      html += '<div class="emp-meta">'+(isAdmin ? '管理员' : u.phone||'无手机号')+' · <span class="tag '+(u.status==='active'?'tag-green':'tag-gray')+'">'+(u.status==='active'?'在职':'已禁用')+'</span></div></div>';
+      html += '<div style="display:flex;gap:4px;flex-shrink:0">';
+      html += '<button class="btn btn-sm btn-outline" onclick="window.location.href=\'statistics.html?uid='+u.id+'&name='+encodeURIComponent(u.real_name)+'\'">考勤表</button>';
+      html += '<button class="btn btn-sm btn-outline" onclick="showEdit('+u.id+',\''+u.real_name+'\',\''+(u.department_id||'')+'\',\''+(u.phone||'')+'\',\''+u.role+'\')">编辑</button>';
+      if (!isAdmin) {
+        html += '<button class="btn btn-sm btn-outline" onclick="resetPwd('+u.id+')">密码</button>';
+        html += '<button class="btn btn-sm btn-outline" onclick="toggleUser('+u.id+',\''+u.status+'\')">'+(u.status==='active'?'禁用':'启用')+'</button>';
+        html += '<button class="btn btn-sm btn-danger" onclick="deleteUser('+u.id+',\''+u.real_name+'\')">删除</button>';
+      }
+      html += '</div></div>';
+    });
+    html += '</div>';
+  });
+  document.getElementById('userList').innerHTML = html || '<p class="empty">没有匹配的员工</p>';
+}
+
+function showAdd() {
+  editingId = null; document.getElementById('modalTitle').textContent = '添加员工';
+  ['editRealName','editPhone','editPassword','editRole'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('editRole').value = 'employee';
+  document.getElementById('editId').value = ''; document.getElementById('modal').classList.remove('hidden');
+}
+function showEdit(id, name, deptId, phone, role) {
+  editingId = id; document.getElementById('modalTitle').textContent = '编辑员工 ('+name+')';
+  document.getElementById('editRealName').value = name;
+  document.getElementById('editDeptId').value = deptId || '';
+  document.getElementById('editPhone').value = phone || '';
+  document.getElementById('editPassword').value = '';
+  document.getElementById('editRole').value = role || 'employee';
+  document.getElementById('editId').value = id;
+  document.getElementById('modal').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+
+async function saveUser() {
+  const real_name = document.getElementById('editRealName').value.trim();
+  const department_id = document.getElementById('editDeptId').value || null;
+  const phone = document.getElementById('editPhone').value.trim();
+  const password = document.getElementById('editPassword').value.trim();
+  const role = document.getElementById('editRole').value;
+  if (!real_name) { showToast('请输入姓名'); return; }
+  let res;
+  if (editingId) {
+    res = await api('/users/'+editingId, { method: 'PUT', body: { real_name, department_id, phone } });
+  } else {
+    if (role === 'admin' && !password) { showToast('管理员必须设置密码'); return; }
+    res = await api('/users', { method: 'POST', body: { real_name, department_id, phone, password: password||undefined, role } });
+  }
+  if (res.code === 200) { showToast(res.message); closeModal(); loadUsers(); } else showToast(res.message);
+}
+
+async function resetPwd(id) { const pwd = prompt('新密码（至少6位）:'); if (!pwd||pwd.length<6){showToast('密码至少6位');return;} const res = await api('/users/'+id+'/reset-password',{method:'POST',body:{password:pwd}}); showToast(res.code===200?'已重置':res.message); }
+async function toggleUser(id, status) { const newStatus = status==='active'?'disabled':'active'; const res = await api('/users/'+id, { method: 'PUT', body: { status: newStatus } }); if (res.code===200) { showToast(res.message); loadUsers(); } else showToast(res.message); }
+async function deleteUser(id, name) { if (!confirm('确定彻底删除 '+name+' 及其所有考勤数据？此操作不可恢复！')) return; const res = await api('/users/'+id+'/permanent', { method: 'DELETE' }); if (res.code===200) { showToast('已删除'); loadUsers(); } else showToast(res.message); }
+
+// 批量导入
+function showImport() { document.getElementById('importModal').classList.remove('hidden'); document.getElementById('importData').value=''; document.getElementById('importResult').textContent=''; }
+function closeImport() { document.getElementById('importModal').classList.add('hidden'); }
+async function doImport() {
+  const text = document.getElementById('importData').value.trim();
+  if (!text) { showToast('请输入数据'); return; }
+  const lines = text.split('\n').filter(l => l.trim());
+  const employees = lines.map(line => {
+    const parts = line.split(',').map(s => s.trim());
+    return { real_name: parts[0], department: parts[1]||'', phone: parts[2]||'', password: parts[3]||'' };
+  }).filter(e => e.real_name);
+  if (employees.length === 0) { showToast('没有有效数据'); return; }
+  const res = await api('/users/batch', { method: 'POST', body: { employees } });
+  if (res.code === 200) {
+    document.getElementById('importResult').innerHTML = '✓ '+res.message+'<br>工号：'+res.data.map(e=>e.code+' '+e.real_name).join('、');
+    loadUsers(); loadDepts();
+  } else { showToast(res.message); }
+}
+
+loadDepts(); loadUsers();
+</script>
+</body>
+</html>

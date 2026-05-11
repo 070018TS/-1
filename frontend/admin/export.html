@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><title>导出考勤</title><link rel="stylesheet" href="../css/style.css"></head>
+<body>
+<div class="topbar"><button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button><h2>导出考勤</h2></div>
+<div class="page">
+  <div class="card"><h3>导出月度考勤表</h3><p style="font-size:12px;color:var(--text-tertiary);margin-bottom:14px">横向日历格式，每人一个 Sheet，最后一列自动汇总</p>
+    <div class="form-group"><label>选择月份</label><input type="month" id="exportMonth" style="width:200px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-dark" onclick="exportAll()">导出全员</button><button class="btn btn-outline" id="exportSingleBtn" onclick="toggleSingle()">导出单人</button></div>
+  </div>
+  <div class="card hidden" id="singleCard"><h3>选择员工</h3><div id="employeeList"></div></div>
+</div>
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+document.getElementById('exportMonth').value = new Date().toISOString().slice(0,7);
+async function exportAll() { const m = document.getElementById('exportMonth').value; if (!m) { showToast('请选择月份'); return; } showToast('正在生成...'); await api('/export/all?month='+m); }
+async function toggleSingle() {
+  const card = document.getElementById('singleCard'); card.classList.toggle('hidden');
+  if (!card.classList.contains('hidden')) {
+    const res = await api('/users?size=200');
+    const users = (res.data?.list||[]).filter(u => u.role==='employee'&&u.status==='active');
+    document.getElementById('employeeList').innerHTML = users.map(u => '<button class="btn btn-sm btn-outline" style="margin:3px" onclick="exportSingle('+u.id+',\''+u.real_name+'\')">'+u.real_name+'</button>').join('');
+  }
+}
+async function exportSingle(uid) { const m = document.getElementById('exportMonth').value; if (!m) { showToast('请选择月份'); return; } showToast('正在生成...'); await api('/export/employee/'+uid+'?month='+m); }
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"><title>日报模板</title><link rel="stylesheet" href="../css/style.css"></head>
+<body>
+<div class="topbar"><button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button><h2>日报模板</h2><button class="btn btn-dark btn-sm" onclick="showEdit()">+ 新增</button></div>
+<div class="page"><div id="templateList"><p class="loading">加载中...</p></div></div>
+
+<div class="modal-overlay hidden" id="modal">
+  <div class="modal-box">
+    <h3 id="modalTitle" style="font-size:15px;margin-bottom:16px">新增模板</h3>
+    <div class="form-group"><label>模板名称</label><input id="editName" placeholder="例如：标准日报"></div>
+    <div class="form-group"><label>模板内容</label><textarea id="editContent" placeholder="例如：&#10;今日完成：&#10;1. &#10;2. &#10;&#10;明日计划：&#10;1. &#10;2. &#10;&#10;遇到的问题："></textarea></div>
+    <div style="display:flex;gap:8px"><button class="btn btn-dark" onclick="saveTemplate()">保存</button><button class="btn btn-outline" onclick="closeModal()">取消</button></div>
+    <input type="hidden" id="editId">
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+let editingId = null;
+
+async function loadTemplates() {
+  const res = await api('/templates');
+  if (res.code !== 200) return;
+  const list = res.data || [];
+  if (list.length === 0) { document.getElementById('templateList').innerHTML = '<p class="empty">暂无模板</p>'; return; }
+  document.getElementById('templateList').innerHTML = list.map(t => '<div class="card"><div class="flex-between mb-8"><h3>'+t.name+'</h3><span style="font-size:10px;color:var(--text-tertiary)">'+t.creator_name+'</span></div><div style="white-space:pre-wrap;font-size:13px;color:var(--text-secondary);background:var(--bg);padding:12px;border-radius:var(--radius-sm);margin-bottom:10px;line-height:1.8">'+t.content+'</div><div style="display:flex;gap:6px"><button class="btn btn-sm btn-outline" onclick="showEdit('+t.id+',\''+t.name.replace(/'/g,"\\'")+'\',\''+t.content.replace(/'/g,"\\'").replace(/\n/g,'\\n')+'\')">编辑</button><button class="btn btn-sm btn-danger" onclick="deleteTemplate('+t.id+')">删除</button></div></div>').join('');
+}
+
+function showEdit(id, name, content) {
+  editingId = id || null; document.getElementById('modalTitle').textContent = id ? '编辑模板' : '新增模板';
+  document.getElementById('editName').value = name || ''; document.getElementById('editContent').value = content || '';
+  document.getElementById('editId').value = id || ''; document.getElementById('modal').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+async function saveTemplate() {
+  const name = document.getElementById('editName').value.trim(), content = document.getElementById('editContent').value.trim();
+  if (!name || !content) { showToast('请填写完整'); return; }
+  const res = editingId ? await api('/templates/'+editingId, { method: 'PUT', body: { name, content } }) : await api('/templates', { method: 'POST', body: { name, content } });
+  if (res.code === 200) { showToast(editingId?'已更新':'已创建'); closeModal(); loadTemplates(); } else showToast(res.message);
+}
+async function deleteTemplate(id) { if (!confirm('确定删除？')) return; const res = await api('/templates/'+id, { method: 'DELETE' }); if (res.code === 200) { showToast('已删除'); loadTemplates(); } else showToast(res.message); }
+loadTemplates();
+</script>
+</body>
+</html>

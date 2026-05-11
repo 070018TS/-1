@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>工作日报</title><link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="topbar"><h2>工作日报</h2><span style="font-size:12px;color:var(--text-tertiary)" id="dateLabel"></span></div>
+<div class="page">
+  <div class="card">
+    <div class="template-pills" id="templatePills"></div>
+    <textarea class="report-area" id="reportContent" placeholder="点击上方模板快速填充，或直接输入..."></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn btn-dark" onclick="saveReport()">保存</button>
+      <button class="btn btn-outline" onclick="loadTodayReport()">刷新</button>
+    </div>
+    <p style="font-size:10px;color:var(--text-tertiary);margin-top:6px" id="saveStatus"></p>
+  </div>
+  <div class="card"><h3>最近日报</h3><div id="historyList"><p class="loading">加载中...</p></div></div>
+</div>
+
+<nav class="bottom-nav">
+  <a href="home.html"><span>○</span>首页</a><a href="records.html"><span>○</span>记录</a><a href="report.html" class="active"><span>●</span>日报</a><a href="../index.html" onclick="clearAuth()"><span>○</span>我的</a>
+</nav>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth();
+const today = new Date().toISOString().slice(0,10);
+document.getElementById('dateLabel').textContent = today.replace(/-/g, ' / ');
+
+async function loadTodayReport() {
+  const res = await api('/reports/today');
+  document.getElementById('reportContent').value = (res.code === 200 && res.data) ? res.data.content : '';
+  document.getElementById('saveStatus').textContent = res.data ? '' : '今天还没有写日报';
+}
+
+async function saveReport() {
+  const content = document.getElementById('reportContent').value.trim();
+  if (!content) { showToast('请输入内容'); return; }
+  const res = await api('/reports', { method: 'POST', body: { content } });
+  if (res.code === 200) { showToast('已保存'); document.getElementById('saveStatus').textContent = '已保存 ' + new Date().toLocaleTimeString(); loadHistory(); }
+  else showToast(res.message);
+}
+
+async function loadHistory() {
+  const res = await api('/reports');
+  if (res.code !== 200) return;
+  const list = (res.data || []).slice(0, 20);
+  if (list.length === 0) { document.getElementById('historyList').innerHTML = '<p class="empty">暂无历史日报</p>'; return; }
+  document.getElementById('historyList').innerHTML = list.map(r => '<div style="padding:10px 12px;border-radius:8px;cursor:pointer;transition:background 0.15s" onclick="document.getElementById(\'reportContent\').value=\''+r.content.replace(/'/g,"\\'").replace(/\n/g,'\\n')+'\'"><div style="display:flex;justify-content:space-between;font-size:12px"><strong>'+r.report_date+'</strong><span style="font-size:10px;color:var(--text-tertiary)">'+r.updated_at.slice(0,10)+'</span></div><div style="color:var(--text-secondary);font-size:11px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+r.content.slice(0,60)+'</div></div>').join('');
+}
+
+// 加载模板
+api('/templates').then(res => {
+  if (res.code === 200 && res.data?.length > 0) {
+    document.getElementById('templatePills').innerHTML = res.data.map((t,i) => '<button class="template-pill'+(i===0?' active':'')+'" onclick="document.getElementById(\'reportContent\').value=\''+t.content.replace(/'/g,"\\'").replace(/\n/g,'\\n')+'\';document.querySelectorAll(\'.template-pill\').forEach(p=>p.classList.remove(\'active\'));this.classList.add(\'active\')">'+t.name+'</button>').join('');
+  }
+}).catch(() => {});
+
+loadTodayReport(); loadHistory();
+</script>
+</body>
+</html>

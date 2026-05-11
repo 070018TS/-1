@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>考勤统计</title><link rel="stylesheet" href="../css/style.css">
+  <style>
+    .stat-table-wrap { overflow-x:auto; border:1px solid #d8d8d8; border-radius:4px; }
+    .stat-table { border-collapse:collapse; font-size:10px; min-width:100%; }
+    .stat-table th, .stat-table td { border:1px solid #e0e0e0; padding:4px 5px; text-align:center; white-space:nowrap; }
+    .stat-table thead th { background:#f2f2f2; font-weight:500; color:#444; font-size:10px; }
+    .stat-table .fix-name { background:#f5f5f5; font-weight:600; min-width:52px; position:sticky; left:0; z-index:1; }
+    .stat-table .fix-dept { background:#f5f5f5; min-width:56px; position:sticky; left:56px; z-index:1; }
+    .stat-table .sum-col { background:#fafafa; font-weight:600; }
+    .stat-table .g-cell { background:#e8f5e9; }
+    .stat-table .y-cell { background:#fff8e1; }
+    .stat-table .r-cell { background:#fafafa; color:#c0c0c0; }
+    .stat-table .o-cell { background:#e3f2fd; }
+    .stat-table .l-cell { color:#c62828; font-weight:500; }
+    .stat-table .day-inner { font-size:9px; line-height:1.5; }
+  </style>
+</head>
+<body>
+<div class="topbar">
+  <button class="btn btn-outline btn-sm" onclick="history.back()">← 返回</button>
+  <h2>考勤统计</h2>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span style="font-size:12px;color:var(--text-secondary);cursor:pointer" id="monthLabel" onclick="changeMonth()"></span>
+    <button class="btn btn-dark btn-sm" onclick="exportExcel()">📥 导出</button>
+  </div>
+</div>
+<div class="page">
+  <div class="card" style="padding:4px" id="tableCard">
+    <p class="loading">加载中...</p>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth(); if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+let currentMonth = new Date().toISOString().slice(0,7);
+let currentData = [];
+
+document.getElementById('monthLabel').textContent = currentMonth.replace('-',' / ');
+
+function changeMonth() {
+  const m = prompt('月份 (YYYY-MM):', currentMonth);
+  if (m && /^\d{4}-\d{2}$/.test(m)) { currentMonth = m; document.getElementById('monthLabel').textContent = m.replace('-',' / '); loadStats(); }
+}
+
+async function loadStats() {
+  document.getElementById('tableCard').innerHTML = '<p class="loading">加载中...</p>';
+  const res = await api('/attendance/statistics?month=' + currentMonth);
+  if (res.code !== 200) { document.getElementById('tableCard').innerHTML = '<p class="empty">暂无数据</p>'; return; }
+  currentData = res.data || [];
+  if (currentData.length === 0) { document.getElementById('tableCard').innerHTML = '<p class="empty">暂无考勤数据</p>'; return; }
+  renderTable();
+}
+
+function renderTable() {
+  const [y, m] = currentMonth.split('-').map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+
+  let html = '<div class="stat-table-wrap"><table class="stat-table"><thead><tr>';
+  html += '<th class="fix-name" style="position:sticky;left:0;z-index:2">姓名</th>';
+  html += '<th class="fix-dept" style="position:sticky;left:56px;z-index:2">部门</th>';
+  for (let d = 1; d <= daysInMonth; d++) html += '<th>'+d+'</th>';
+  html += '<th class="sum-col">出勤天</th><th class="sum-col">加班天</th><th class="sum-col">加班时</th><th class="sum-col">迟到</th>';
+  html += '</tr></thead><tbody>';
+
+  currentData.forEach(emp => {
+    html += '<tr>';
+    html += '<td class="fix-name" style="font-weight:600">'+emp.real_name+'<br><span style="font-size:9px;color:var(--text-tertiary)">'+emp.user_id+'</span></td>';
+    html += '<td class="fix-dept">'+(emp.department||'-')+'</td>';
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const detail = emp.daily_details ? emp.daily_details[d-1] : null;
+      if (!detail) { html += '<td></td>'; continue; }
+
+      let cellClass = '';
+      if (detail.day_type === 'full_day') cellClass = detail.overtime_hours > 0 ? 'o-cell' : 'g-cell';
+      else if (detail.day_type === 'half_day') cellClass = 'y-cell';
+      else cellClass = 'r-cell';
+
+      let content = '';
+      if (detail.day_type === 'rest') {
+        content = '<span style="color:#c0c0c0">休息</span>';
+      } else if (detail.day_type === 'in_progress') {
+        content = '<div class="day-inner">'+ (detail.check_in||'--') +'<br><span style="color:#ff9800">进行中</span></div>';
+      } else {
+        content = '<div class="day-inner">'+ (detail.check_in||'--') +'<br>'+ (detail.check_out||'--') +'</div>';
+        if (detail.is_late) content += '<br><span style="color:#c62828;font-size:8px">迟</span>';
+        if (detail.is_early) content += '<br><span style="color:#e65100;font-size:8px">早</span>';
+      }
+      html += '<td class="'+cellClass+'">'+content+'</td>';
+    }
+
+    html += '<td class="sum-col"><b>'+emp.total_days+'</b></td>';
+    html += '<td class="sum-col"><b>'+emp.total_overtime_days+'</b></td>';
+    html += '<td class="sum-col"><b>'+emp.total_overtime_hours+'h</b></td>';
+    const lateClass = emp.total_late_count > 0 ? 'l-cell' : '';
+    html += '<td class="sum-col '+lateClass+'"><b>'+emp.total_late_count+'</b></td>';
+    html += '</tr>';
+  });
+
+  html += '</tbody></table></div>';
+  document.getElementById('tableCard').innerHTML = html;
+}
+
+function exportExcel() {
+  showToast('正在生成Excel...');
+  api('/export/all?month=' + currentMonth);
+}
+
+loadStats();
+setInterval(loadStats, 60000);
+</script>
+</body>
+</html>

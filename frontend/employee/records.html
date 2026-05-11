@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>考勤记录</title><link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="topbar"><h2>考勤记录</h2><span style="font-size:13px;color:var(--text-secondary);cursor:pointer" id="monthLabel" onclick="changeMonth()"></span></div>
+<div class="page">
+  <div class="card" id="calendarCard"></div>
+  <div class="card hidden" id="detailCard">
+    <div class="flex-between mb-8"><h3 id="detailDate"></h3><button class="btn btn-sm btn-outline" onclick="document.getElementById('detailCard').classList.add('hidden')">关闭</button></div>
+    <div id="detailContent" style="font-size:12px;line-height:2"></div>
+  </div>
+</div>
+
+<nav class="bottom-nav">
+  <a href="home.html"><span>○</span>首页</a><a href="records.html" class="active"><span>●</span>记录</a><a href="report.html"><span>○</span>日报</a><a href="../index.html" onclick="clearAuth()"><span>○</span>我的</a>
+</nav>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth();
+let currentMonth = new Date().toISOString().slice(0,7);
+let monthData = [];
+
+function changeMonth() {
+  const m = prompt('输入月份 (YYYY-MM):', currentMonth);
+  if (m && /^\d{4}-\d{2}$/.test(m)) { currentMonth = m; loadData(); }
+}
+
+async function loadData() {
+  document.getElementById('monthLabel').textContent = currentMonth;
+  const res = await api('/attendance/statistics/my?month=' + currentMonth);
+  if (res.code !== 200) return;
+  monthData = res.data.daily_details;
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const [y, m] = currentMonth.split('-').map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const firstDay = new Date(y, m-1, 1).getDay();
+  const today = new Date().toISOString().slice(0,10);
+  const dayMap = {}; monthData.forEach(d => { dayMap[d.date] = d; });
+
+  let html = '<div class="calendar">';
+  ['日','一','二','三','四','五','六'].forEach(d => html += '<div class="day-header">'+d+'</div>');
+  for (let i = 0; i < firstDay; i++) html += '<div></div>';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const info = dayMap[dateStr] || {};
+    let cls = 'day ';
+    if (info.overtime_hours > 0) cls += 'ot ';
+    else if (info.day_type === 'full_day') cls += 'full ';
+    else if (info.day_type === 'half_day') cls += 'half ';
+    else cls += 'rest ';
+    if (dateStr === today) cls += 'today ';
+    html += '<div class="'+cls+'" onclick="showDetail(\''+dateStr+'\')">'+d+'</div>';
+  }
+  html += '</div><div style="display:flex;gap:14px;justify-content:center;margin-top:12px;font-size:10px;color:var(--text-tertiary)">';
+  html += '<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#c8e6c9;margin-right:3px"></span>全天</span>';
+  html += '<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#fff8e1;margin-right:3px"></span>半天</span>';
+  html += '<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#f5f5f5;margin-right:3px"></span>休息</span>';
+  html += '<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#e3f2fd;margin-right:3px"></span>加班</span></div>';
+  document.getElementById('calendarCard').innerHTML = html;
+}
+
+function showDetail(dateStr) {
+  const info = monthData.find(d => d.date === dateStr);
+  if (!info) return;
+  document.getElementById('detailCard').classList.remove('hidden');
+  document.getElementById('detailDate').textContent = dateStr;
+  const names = { full_day: '全天', half_day: '半天', rest: '休息' };
+  let html = '<p>上班：<strong>'+(info.check_in||'未打卡')+'</strong></p><p>下班：<strong>'+(info.check_out||'未打卡')+'</strong></p>';
+  html += '<p>出勤：<span class="tag tag-'+ (info.day_type==='full_day'?'green':info.day_type==='half_day'?'yellow':'gray') +'">'+ (names[info.day_type]||'休息') +'</span></p>';
+  html += '<p>工作时长：<strong>'+info.work_hours+'h</strong> &nbsp; 加班：<strong>'+info.overtime_hours+'h</strong></p>';
+  if (info.is_late) html += '<span class="tag tag-red">迟到</span> ';
+  if (info.is_early) html += '<span class="tag tag-red">早退</span>';
+  document.getElementById('detailContent').innerHTML = html;
+}
+
+loadData();
+setInterval(loadData, 120000);
+</script>
+</body>
+</html>

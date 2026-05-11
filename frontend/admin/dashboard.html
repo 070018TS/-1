@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>管理后台</title><link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="topbar"><h2>管理后台</h2><button class="btn btn-outline btn-sm" onclick="logout()">退出</button></div>
+<div class="page">
+  <div class="stat-cards mb-8" id="todayOverview">
+    <div class="stat-c"><div class="n">-</div><div class="l">应到人数</div></div>
+    <div class="stat-c"><div class="n">-</div><div class="l">已打卡</div></div>
+    <div class="stat-c"><div class="n">-</div><div class="l">已签退</div></div>
+  </div>
+  <div class="alert-bar" id="alertBar"></div>
+  <div class="menu-grid">
+    <a href="statistics.html" class="menu-item"><div class="ic">📊</div>考勤统计</a>
+    <a href="users.html" class="menu-item"><div class="ic">👥</div>员工管理</a>
+    <a href="templates.html" class="menu-item"><div class="ic">📝</div>日报模板</a>
+    <a href="export.html" class="menu-item"><div class="ic">📥</div>导出考勤</a>
+    <a href="departments.html" class="menu-item"><div class="ic">🏢</div>部门管理</a>
+    <a href="config.html" class="menu-item"><div class="ic">⚙</div>考勤规则</a>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+checkAuth();
+if (getUser()?.role !== 'admin') window.location.href = '../employee/home.html';
+
+async function loadOverview() {
+  const res = await api('/attendance/today-overview');
+  if (res.code !== 200) return;
+  const d = res.data;
+  document.getElementById('todayOverview').innerHTML = '<div class="stat-c"><div class="n">'+d.total+'</div><div class="l">应到人数</div></div><div class="stat-c"><div class="n">'+d.checked_in_count+'</div><div class="l">已打卡</div></div><div class="stat-c"><div class="n">'+d.checked_out_count+'</div><div class="l">已签退</div></div>';
+  if (d.not_checked_in.length > 0) {
+    document.getElementById('alertBar').innerHTML = '⚠ <strong>'+d.not_checked_in.length+'人未打卡</strong> — '+d.not_checked_in.map(u=>u.real_name+'（'+u.department+'）').join(' · ');
+  } else {
+    document.getElementById('alertBar').innerHTML = '✓ 全部已打卡';
+    document.getElementById('alertBar').style.borderLeftColor = '#4caf50';
+    document.getElementById('alertBar').style.background = '#f1f8f4';
+  }
+}
+
+function logout() { clearAuth(); window.location.href = '../index.html'; }
+loadOverview(); setInterval(loadOverview, 30000);
+</script>
+</body>
+</html>
